@@ -93,11 +93,11 @@ To release, run the Prepare release workflow:
 gh workflow run prepare-release.yml
 ```
 
-It works out the version from the headings under `## Unreleased`, by the rules above, and opens a PR
-that sets it in `package.json` and renames the section to the version and date,
+It works out the version from the headings under `## Unreleased`, by the rules above, and opens a draft
+PR that sets it in `package.json` and renames the section to the version and date,
 `## 0.2.0 (2026-12-04)`. To choose the version yourself, such as for 1.0, add `-f version=1.0.0`.
-Merging that PR starts the Release workflow, which builds the app on macOS, Windows and Linux, tags the
-commit and publishes the release.
+Mark the PR ready for review to run its checks. Merging it starts the Release workflow, which builds the
+app on macOS, Windows and Linux, tags the commit and publishes the release.
 
 ## Licences
 
