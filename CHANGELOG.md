@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-08)
+
 ### Features
 
 - Open Chessame is open source: anyone can read, change and share the code, under the AGPL-3.0, and Help → About links to it
