@@ -49,9 +49,9 @@ A macOS package needs Xcode 26 or later, for the icon.
 
 ## Commits and pull requests
 
-PRs are squash-merged, the only merge the repo allows: each becomes one commit on `main`, with the
-PR title as its subject and the PR body as its message. To bring `main` into a PR branch, merge it
-rather than rebasing.
+A PR can be merged once CI's `test` check passes. PRs are squash-merged, the only merge the repo allows:
+each becomes one commit on `main`, with the PR title as its subject and the PR body as its message. To
+bring `main` into a PR branch, merge it rather than rebasing.
 
 PR titles follow [Conventional Commits](https://www.conventionalcommits.org):
 `type(scope): summary`, with the summary in plain words, such as
