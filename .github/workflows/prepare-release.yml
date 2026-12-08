@@ -38,4 +38,4 @@ jobs:
           git commit -am "chore: release $VERSION"
           git push -u origin "release/$VERSION"
           { echo "Merging this publishes Open Chessame $VERSION with these release notes."; echo; node --no-warnings desktop/release-notes.ts; } > body.md
-          gh pr create --title "chore: release $VERSION" --body-file body.md
+          gh pr create --draft --title "chore: release $VERSION" --body-file body.md

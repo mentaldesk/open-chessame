@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # GitHub doesn't run checks on the PR that Prepare release opens until someone marks it ready.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
