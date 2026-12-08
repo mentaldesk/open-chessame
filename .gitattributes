@@ -1,0 +1,4 @@
+# Readers split these data files on \n; keep LF so a Windows checkout
+# (core.autocrlf=true) doesn't leave a trailing \r on every row.
+*.tsv text eol=lf
+*.jsonl text eol=lf

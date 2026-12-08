@@ -1,0 +1,67 @@
+appId: app.openchessame
+productName: Open Chessame
+copyright: Copyright © 2026 Mental Desk Limited
+directories:
+  output: dist
+  buildResources: desktop
+files:
+  - package.json
+  - desktop/main.ts
+  - desktop/preload.cjs
+  - desktop/server.ts
+  - desktop/update.ts
+  - src/lib/server/maia-worker.ts
+  - src/lib/server/maia3.ts
+  - build/**
+  - '!build/**/*.map'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**'
+  # An unused copy: the binding links libonnxruntime.1.dylib.
+  - '!node_modules/onnxruntime-node/bin/napi-v6/darwin/*/libonnxruntime.*.*.*.dylib'
+asarUnpack:
+  - node_modules/onnxruntime-node/bin/**
+# Laid out as in a checkout, which is where src/lib/server/paths.ts looks under CHESSAME_RESOURCES.
+extraResources:
+  - course
+  - data/chess-openings
+  - from: data/maia
+    to: data/maia
+    filter: ['maia3-5m.onnx']
+  - engines
+  - data/narration
+  - from: desktop/licenses
+    to: licenses
+  - from: LICENSE
+    to: licenses/AGPL-3.0.txt
+  - from: LICENSE-COURSE-AND-ARTWORK.md
+    to: licenses/course-and-artwork.md
+  - from: static/theme/pieces/LICENSE
+    to: licenses/pieces.txt
+  - from: data/narration/NOTICE
+    to: licenses/narration.txt
+  - from: data/narration/LICENSE
+    to: licenses/Apache-2.0.txt
+mac:
+  icon: desktop/icon.icon
+  target: [dmg, zip]
+  artifactName: Open-Chessame-mac-${arch}.${ext}
+  category: public.app-category.board-games
+  minimumSystemVersion: '12.0'
+  identity: '-'
+  hardenedRuntime: false
+win:
+  icon: desktop/icon.png
+  target: nsis
+  artifactName: Open-Chessame-windows-${arch}-setup.${ext}
+linux:
+  icon: desktop/icon.png
+  target: [AppImage, deb]
+  category: Game
+  maintainer: Mental Desk Limited
+appImage:
+  artifactName: Open-Chessame-linux-${arch}.${ext}
+deb:
+  artifactName: open-chessame_${arch}.${ext}
+  # electron-builder's defaults, plus the two libraries Electron needs that they leave out.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0,
+    libgbm1, 'libasound2t64 | libasound2']

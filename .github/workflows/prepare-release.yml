@@ -1,0 +1,41 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as 1.0.0. Leave it empty to work it out from CHANGELOG.md.
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "version=$(node --no-warnings desktop/prepare-release.ts "$VERSION")" >> "$GITHUB_OUTPUT"
+
+      - name: Open the release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "release/$VERSION"
+          git commit -am "chore: release $VERSION"
+          git push -u origin "release/$VERSION"
+          { echo "Merging this publishes Open Chessame $VERSION with these release notes."; echo; node --no-warnings desktop/release-notes.ts; } > body.md
+          gh pr create --title "chore: release $VERSION" --body-file body.md

@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      publish: ${{ steps.tag.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: tag
+        name: Publish only a pushed version that has no tag yet
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            artifacts: |
+              dist/*.dmg
+              dist/*.zip
+          - os: windows-2025
+            artifacts: dist/*.exe
+          - os: ubuntu-22.04
+            artifacts: |
+              dist/*.AppImage
+              dist/*.deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.30.2
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Restore Maia-3, converted
+        id: maia
+        uses: actions/cache@v6
+        with:
+          path: data/maia/maia3-5m.onnx
+          key: maia3-${{ runner.os }}-${{ hashFiles('pipeline/maia.py') }}
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: steps.maia.outputs.cache-hit != 'true'
+
+      - run: pnpm maia
+        if: steps.maia.outputs.cache-hit != 'true'
+      - run: pnpm narration
+      - run: pnpm engines
+      - run: pnpm desktop:dist --publish never
+
+      - name: Check the signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/Open Chessame.app"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  sources:
+    needs: version
+    if: needs.version.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Archive the source of Stockfish and Maia-3
+        run: |
+          archive() {
+            git clone --quiet --depth=1 --recurse-submodules --shallow-submodules --branch "$3" "https://github.com/$2" "$1"
+            test "$(git -C "$1" rev-parse HEAD)" = "$4"
+          }
+          archive Stockfish-sf_19 official-stockfish/Stockfish sf_19 edb0d9db6731067ec50ce619ff372b463bc4dd5d
+          # Stockfish's binaries embed its networks, which its repo doesn't hold.
+          make -C Stockfish-sf_19/src net
+          # Maia-3 has no release tag, so its commit is fetched directly. Its weights are on Hugging Face.
+          git init -q maia3-1e13597
+          git -C maia3-1e13597 fetch -q --depth=1 https://github.com/CSSLab/maia3 1e13597c42d4858b7cfd7cfdae01e297263364b2
+          git -C maia3-1e13597 checkout -q FETCH_HEAD
+          curl -fsSL -o maia3-1e13597/maia3-5m.pt https://huggingface.co/UofTCSSLab/Maia3-5M/resolve/b6559de2398d7140b985f28fd2c19fb5e47ddabe/maia3-5m.pt
+          echo "ba14208b2992d85502f5fb501934abf6aaaeb355e9f3fdf90e326911f562524f  maia3-1e13597/maia3-5m.pt" | sha256sum -c -
+          mkdir sources
+          for dir in Stockfish-sf_19 maia3-1e13597; do
+            tar --exclude=.git -czf "sources/$dir-source.tar.gz" "$dir"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources
+          path: sources
+          compression-level: 0
+          retention-days: 1
+
+  release:
+    needs: [version, build, sources]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: |
+          cp desktop/install.sh desktop/licenses/THIRD-PARTY-NOTICES.md release/
+          ls -l release
+          node --no-warnings desktop/release-notes.ts > release-notes.md
+          cat release-notes.md
+
+      - name: Publish
+        if: needs.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          git tag "$TAG" && git push origin "refs/tags/$TAG"
+          gh release create "$TAG" release/* \
+            --title "Open Chessame ${TAG#v}" \
+            --notes-file release-notes.md

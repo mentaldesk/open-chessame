@@ -1,0 +1,15 @@
+node_modules/
+data/*.db*
+out/
+.env
+.env.*
+/.svelte-kit
+/build
+.DS_Store
+vite.config.*.timestamp-*
+data/maia
+data/speech
+data/speech-venv
+data/narration
+/engines
+/dist

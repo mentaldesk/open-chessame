@@ -1,0 +1,125 @@
+.chessboard {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	user-select: none;
+	-webkit-user-select: none;
+	background: #1b2224 url(/theme/board.webp) center / 100% 100% no-repeat;
+	--wpawn: url(/theme/pieces/painted/wpawn.webp);
+	--wknight: url(/theme/pieces/painted/wknight.webp);
+	--wbishop: url(/theme/pieces/painted/wbishop.webp);
+	--wrook: url(/theme/pieces/painted/wrook.webp);
+	--wqueen: url(/theme/pieces/painted/wqueen.webp);
+	--wking: url(/theme/pieces/painted/wking.webp);
+	--bpawn: url(/theme/pieces/painted/bpawn.webp);
+	--bknight: url(/theme/pieces/painted/bknight.webp);
+	--bbishop: url(/theme/pieces/painted/bbishop.webp);
+	--brook: url(/theme/pieces/painted/brook.webp);
+	--bqueen: url(/theme/pieces/painted/bqueen.webp);
+	--bking: url(/theme/pieces/painted/bking.webp);
+}
+[data-pieces='recoloured'] .chessboard {
+	--wpawn: url(/theme/pieces/recoloured/wpawn.webp);
+	--wknight: url(/theme/pieces/recoloured/wknight.webp);
+	--wbishop: url(/theme/pieces/recoloured/wbishop.webp);
+	--wrook: url(/theme/pieces/recoloured/wrook.webp);
+	--wqueen: url(/theme/pieces/recoloured/wqueen.webp);
+	--wking: url(/theme/pieces/recoloured/wking.webp);
+	--bpawn: url(/theme/pieces/recoloured/bpawn.webp);
+	--bknight: url(/theme/pieces/recoloured/bknight.webp);
+	--bbishop: url(/theme/pieces/recoloured/bbishop.webp);
+	--brook: url(/theme/pieces/recoloured/brook.webp);
+	--bqueen: url(/theme/pieces/recoloured/bqueen.webp);
+	--bking: url(/theme/pieces/recoloured/bking.webp);
+}
+.chessboard.interactive {
+	cursor: pointer;
+	touch-action: none;
+}
+.chessboard .square,
+.chessboard .piece {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 12.5%;
+	height: 12.5%;
+}
+.chessboard .square.dest {
+	background: radial-gradient(rgb(124 195 95 / 0.75) 20%, rgb(30 70 20 / 0.4) 0, transparent 0);
+}
+.chessboard .square.dest.occupied {
+	background: radial-gradient(transparent 0%, transparent 78%, rgb(124 195 95 / 0.55) 78%);
+}
+.chessboard .square.dest:hover,
+.chessboard .square.dest.hover {
+	background: rgb(124 195 95 / 0.3);
+}
+.chessboard .square.last-move {
+	background-color: rgb(217 164 65 / 0.38);
+}
+.chessboard .square.selected {
+	background-color: rgb(124 195 95 / 0.45);
+}
+.chessboard .square.check {
+	background: radial-gradient(ellipse at center, rgb(224 112 90) 0%, rgb(224 80 60 / 0.8) 30%, transparent 85%);
+}
+.chessboard .piece {
+	z-index: 2;
+	pointer-events: none;
+	background-size: contain;
+	background-position: center;
+	background-repeat: no-repeat;
+	filter: drop-shadow(1px 3px 2px rgb(0 0 0 / 0.5));
+	transition: transform 0.2s ease-in-out;
+}
+.chessboard .piece.dragging {
+	z-index: 11;
+	transition: none;
+	cursor: move;
+}
+.chessboard .piece.ghost {
+	opacity: 0.3;
+	transition: none;
+}
+.chessboard .piece.pawn.white { background-image: var(--wpawn); }
+.chessboard .piece.knight.white { background-image: var(--wknight); }
+.chessboard .piece.bishop.white { background-image: var(--wbishop); }
+.chessboard .piece.rook.white { background-image: var(--wrook); }
+.chessboard .piece.queen.white { background-image: var(--wqueen); }
+.chessboard .piece.king.white { background-image: var(--wking); }
+.chessboard .piece.pawn.black { background-image: var(--bpawn); }
+.chessboard .piece.knight.black { background-image: var(--bknight); }
+.chessboard .piece.bishop.black { background-image: var(--bbishop); }
+.chessboard .piece.rook.black { background-image: var(--brook); }
+.chessboard .piece.queen.black { background-image: var(--bqueen); }
+.chessboard .piece.king.black { background-image: var(--bking); }
+.chessboard .coord {
+	position: absolute;
+	pointer-events: none;
+	font: 9px/1 sans-serif;
+	text-transform: uppercase;
+	color: rgb(236 228 208 / 0.75);
+	opacity: 0.8;
+	text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+}
+.chessboard .coord.rank {
+	left: 4px;
+	margin-top: 3px;
+}
+.chessboard .coord.file {
+	bottom: 1px;
+	width: 12.5%;
+	padding-right: 4px;
+	box-sizing: border-box;
+	text-align: right;
+}
+.chessboard .shapes {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	z-index: 2;
+	opacity: 0.6;
+	pointer-events: none;
+}

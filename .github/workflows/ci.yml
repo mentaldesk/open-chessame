@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.30.2
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Restore Maia-3, converted
+        id: maia
+        uses: actions/cache@v6
+        with:
+          path: data/maia/maia3-5m.onnx
+          key: maia3-${{ runner.os }}-${{ hashFiles('pipeline/maia.py') }}
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: steps.maia.outputs.cache-hit != 'true'
+
+      - run: pnpm maia
+        if: steps.maia.outputs.cache-hit != 'true'
+      - run: pnpm engines
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
