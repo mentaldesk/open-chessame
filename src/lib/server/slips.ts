@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { parseSquare } from '../squares.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { winShare } from '../line.ts';
@@ -12,6 +13,7 @@ import { sharedEngine } from './engine.ts';
 import { finishedLine, settle, settledBalance } from './settle.ts';
 import { boardFacts, capturesAlong, materialBalance, moveEffects } from './facts.ts';
 import { ensureGamesSchema } from './games.ts';
+import { upgrade } from './logs.ts';
 import { REVIEW_DEPTH, gameInfo, replay, reviewGame, reviewLine } from './play.ts';
 import { reschedule } from './progress.ts';
 import { type Line, verdict } from './verdict.ts';
@@ -53,7 +55,7 @@ interface Row {
   solved_at: string | null;
 }
 
-function ensureSchema(db: DatabaseSync) {
+export function ensureSlipSchema(db: DatabaseSync) {
   ensureGamesSchema(db);
   db.exec(`CREATE TABLE IF NOT EXISTS game_slips (
     game_id TEXT NOT NULL, ply INTEGER NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, punish TEXT NOT NULL, better TEXT NOT NULL,
@@ -62,6 +64,48 @@ function ensureSchema(db: DatabaseSync) {
   if (!columns.includes('theme')) db.exec('ALTER TABLE game_slips ADD COLUMN theme TEXT');
   if (!columns.includes('due')) db.exec('ALTER TABLE game_slips ADD COLUMN card TEXT; ALTER TABLE game_slips ADD COLUMN due TEXT; ALTER TABLE game_slips ADD COLUMN missed INTEGER NOT NULL DEFAULT 0');
   if (!columns.includes('verdict_version')) db.exec('ALTER TABLE game_slips ADD COLUMN verdict_version INTEGER NOT NULL DEFAULT 1');
+  upgrade(db, () => !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'slip_log'").get(), () => db.exec(`
+    CREATE TABLE slip_log (id TEXT PRIMARY KEY, game_id TEXT NOT NULL, ply INTEGER NOT NULL, at TEXT NOT NULL, rating INTEGER NOT NULL);
+    CREATE TABLE slip_start (
+      game_id TEXT NOT NULL, ply INTEGER NOT NULL, card TEXT, due TEXT, attempts INTEGER NOT NULL, missed INTEGER NOT NULL,
+      solved_at TEXT, PRIMARY KEY (game_id, ply)
+    );
+    UPDATE game_slips SET solved_at = strftime('%Y-%m-%dT%H:%M:%fZ', solved_at) WHERE solved_at IS NOT NULL;
+    INSERT INTO slip_start SELECT game_id, ply, card, due, attempts, missed, solved_at FROM game_slips WHERE attempts > 0;
+  `));
+}
+
+export interface Schedule {
+  card: string | null;
+  due: string | null;
+  attempts: number;
+  missed: number;
+  solved_at: string | null;
+}
+
+/** A slip's practice schedule: where it stood when slip_log began, then every attempt logged since, oldest first. */
+export function slipSchedule(db: DatabaseSync, id: string, ply: number): Schedule {
+  const start = db.prepare('SELECT card, due, attempts, missed, solved_at FROM slip_start WHERE game_id = ? AND ply = ?').get(id, ply) as Schedule | undefined;
+  const schedule: Schedule = { card: null, due: null, attempts: 0, missed: 0, solved_at: null, ...start };
+  const log = db.prepare('SELECT at, rating FROM slip_log WHERE game_id = ? AND ply = ? ORDER BY at, id').all(id, ply) as { at: string; rating: 1 | 2 | 3 }[];
+  for (const { at, rating } of log) {
+    Object.assign(schedule, reschedule(schedule.card, rating, new Date(at)));
+    schedule.attempts++;
+    schedule.missed = rating === 1 ? 1 : 0;
+    if (rating > 1) schedule.solved_at ??= at;
+  }
+  return schedule;
+}
+
+function storeSchedule(db: DatabaseSync, id: string, ply: number) {
+  const s = slipSchedule(db, id, ply);
+  db.prepare('UPDATE game_slips SET card = ?, due = ?, attempts = ?, missed = ?, solved_at = ? WHERE game_id = ? AND ply = ?')
+    .run(s.card, s.due, s.attempts, s.missed, s.solved_at, id, ply);
+}
+
+export function logAttempt(db: DatabaseSync, id: string, ply: number, rating: 1 | 2 | 3, at = new Date()) {
+  db.prepare('INSERT INTO slip_log (id, game_id, ply, at, rating) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), id, ply, at.toISOString(), rating);
+  storeSchedule(db, id, ply);
 }
 
 /** Raise when `verdict()` says something different, so stored slips are worked out again. */
@@ -82,7 +126,7 @@ function ensureSlips(db: DatabaseSync, id: string): Promise<void> {
 }
 
 async function storeSlips(db: DatabaseSync, id: string) {
-  ensureSchema(db);
+  ensureSlipSchema(db);
   const marked = (await reviewGame(db, id)).filter((m) => m.mark);
   const stored = db.prepare('SELECT COUNT(*) AS n, MIN(verdict_version) AS version FROM game_slips WHERE game_id = ?').get(id) as { n: number; version: number | null };
   const kept = stored.n === marked.length;
@@ -95,7 +139,10 @@ async function storeSlips(db: DatabaseSync, id: string) {
     const v = verdict(positions[m.ply - 1], ucis[m.ply - 1], await lineAt(db, positions[m.ply]), await lineAt(db, positions[m.ply - 1]));
     const slip = [v.kind, v.summary, v.punish.join(' '), v.better.join(' ')] as const;
     if (kept) rewrite.run(...slip, id, m.ply, v.summary);
-    else insert.run(id, m.ply, ...slip);
+    else {
+      insert.run(id, m.ply, ...slip);
+      storeSchedule(db, id, m.ply);
+    }
   }
   db.prepare('UPDATE game_slips SET verdict_version = ? WHERE game_id = ?').run(VERDICT_VERSION, id);
 }
@@ -333,7 +380,7 @@ export function explainAhead(db: DatabaseSync) {
 export const pendingExplanations = () => ahead.pending ?? 0;
 
 async function ensureAllSlips(db: DatabaseSync) {
-  ensureSchema(db);
+  ensureSlipSchema(db);
   const ids = db.prepare('SELECT DISTINCT game_id AS id FROM game_moves').all() as { id: string }[];
   for (const { id } of ids) await ensureSlips(db, id);
 }
@@ -395,10 +442,6 @@ export async function attempt(db: DatabaseSync, id: string, ply: number, uci: st
   const sign = before.turn === 'white' ? 1 : -1;
   const drop = Math.max(0, sign * (winShare(best.cp) - winShare(line.cp)));
   const ok = drop < 5;
-  const { card, missed } = row as Row & { card: string | null; missed: number };
-  const next = reschedule(card, ok ? (missed ? 2 : 3) : 1);
-  db.prepare(`UPDATE game_slips SET attempts = attempts + 1, card = ?, due = ?, missed = ?,
-      solved_at = CASE WHEN ? THEN COALESCE(solved_at, datetime('now')) ELSE solved_at END WHERE game_id = ? AND ply = ?`)
-    .run(next.card, next.due, ok ? 0 : 1, ok ? 1 : 0, id, ply);
+  logAttempt(db, id, ply, ok ? ((row as Row & { missed: number }).missed ? 2 : 3) : 1);
   return { ok, san: tried.san, drop, best: lineToSan(before, best.pv, 1), played: info.sans[ply - 1], summary: row.summary };
 }

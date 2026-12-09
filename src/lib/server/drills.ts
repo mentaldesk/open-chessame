@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { parseSquare } from '../squares.ts';
 import { winShare } from '../line.ts';
 import { fen, fromFen, lineToSan, moveFromUci, play } from './chess.ts';
 import { sharedEngine } from './engine.ts';
+import { ensureLog } from './logs.ts';
 import { type MoveKey, markUnderstood, recordReview } from './progress.ts';
 
 const DEPTH = 14;
@@ -21,25 +23,18 @@ export interface Answer extends MoveKey {
 }
 
 export function ensureDrillSchema(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS drill_answers (
-      id INTEGER PRIMARY KEY, session TEXT NOT NULL, opening TEXT NOT NULL, line TEXT NOT NULL,
-      from_epd TEXT NOT NULL, uci TEXT NOT NULL, kind TEXT NOT NULL, correct INTEGER NOT NULL, at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS reach_log (
-      id INTEGER PRIMARY KEY, opening TEXT NOT NULL, line TEXT NOT NULL, at TEXT NOT NULL,
-      ms INTEGER NOT NULL, takebacks INTEGER NOT NULL, flags INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS drill_passes (
-      session TEXT PRIMARY KEY, opening TEXT NOT NULL, line TEXT NOT NULL, side TEXT NOT NULL, at TEXT NOT NULL
-    );
-  `);
+  ensureLog(db, 'drill_answers', `session TEXT NOT NULL, opening TEXT NOT NULL, line TEXT NOT NULL,
+    from_epd TEXT NOT NULL, uci TEXT NOT NULL, kind TEXT NOT NULL, correct INTEGER NOT NULL, at TEXT NOT NULL`);
+  ensureLog(db, 'reach_log', 'opening TEXT NOT NULL, line TEXT NOT NULL, at TEXT NOT NULL, ms INTEGER NOT NULL, takebacks INTEGER NOT NULL, flags INTEGER NOT NULL');
+  db.exec(`CREATE TABLE IF NOT EXISTS drill_passes (
+    session TEXT PRIMARY KEY, opening TEXT NOT NULL, line TEXT NOT NULL, side TEXT NOT NULL, at TEXT NOT NULL
+  )`);
 }
 
 /** Logs a first answer and passes it on: playing the move is a review, a right why or punishment shows the move is understood. */
 export function recordAnswer(db: DatabaseSync, a: Answer) {
-  db.prepare('INSERT INTO drill_answers (session, opening, line, from_epd, uci, kind, correct, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(a.session, a.opening, a.line, a.from, a.uci, a.kind, a.correct ? 1 : 0, new Date().toISOString());
+  db.prepare('INSERT INTO drill_answers (id, session, opening, line, from_epd, uci, kind, correct, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), a.session, a.opening, a.line, a.from, a.uci, a.kind, a.correct ? 1 : 0, new Date().toISOString());
   const key = { opening: a.opening, from: a.from, uci: a.uci };
   if (a.kind === 'recall') recordReview(db, key, a.correct ? 3 : 1, 'drill');
   else if (a.correct) markUnderstood(db, key);
@@ -94,8 +89,8 @@ export interface Reached {
 }
 
 export function logReach(db: DatabaseSync, opening: string, line: string, r: Reached) {
-  db.prepare('INSERT INTO reach_log (opening, line, at, ms, takebacks, flags) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(opening, line, new Date().toISOString(), Math.round(r.ms), r.takebacks, r.flags);
+  db.prepare('INSERT INTO reach_log (id, opening, line, at, ms, takebacks, flags) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), opening, line, new Date().toISOString(), Math.round(r.ms), r.takebacks, r.flags);
   for (const key of r.credit) recordReview(db, { ...key, opening }, r.takebacks ? 2 : 3, 'reach');
 }
 
