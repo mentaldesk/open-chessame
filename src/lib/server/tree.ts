@@ -3,19 +3,18 @@ import { type Tree, type TreeMove, type TreePosition, isError } from '../types.t
 import { boardView, epd, fromFen, moveFromSan, play, startPosition } from './chess.ts';
 import { openCourseDb } from './course.ts';
 import type { MoveRow, PositionRow } from './db.ts';
-import { ensureDrillSchema } from './drills.ts';
 import { getOpening, openingStarts } from './openings.ts';
-import { type ProgressRow, ensureProgressSchema, getSetting, masteryOf } from './progress.ts';
+import { type ProgressRow, getSetting, masteryOf } from './progress.ts';
+import { ensureSyncSchema } from './sync-progress.ts';
 import { british } from '../variation.ts';
 
 let shared: ReturnType<typeof openCourseDb> | undefined;
 
-/** One connection for the web server, with the learner tables present. */
+/** One connection for the web server, with the learner tables present and their changes tracked for sync. */
 export function appDb() {
   if (!shared) {
     shared = openCourseDb();
-    ensureProgressSchema(shared);
-    ensureDrillSchema(shared);
+    ensureSyncSchema(shared);
   }
   return shared;
 }

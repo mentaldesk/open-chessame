@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Card, type Grade, Rating, State, createEmptyCard, fsrs } from 'ts-fsrs';
 import { type Due, cardKey } from '../campaign.ts';
-import { ensureLog } from './logs.ts';
+import { ensureLog, upgrade } from './logs.ts';
 
 const scheduler = fsrs();
 
@@ -24,6 +24,11 @@ export function ensureProgressSchema(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     DELETE FROM settings WHERE key = 'lichess_token';
   `);
+  ensureMastery(db);
+  upgrade(db, () => !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'mastery_start'").get(), () => startMastery(db));
+}
+
+function ensureMastery(db: DatabaseSync) {
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
   if (tables.includes('mastery')) return;
   db.exec(`
@@ -41,6 +46,15 @@ export function ensureProgressSchema(db: DatabaseSync) {
     UPDATE mastery SET (card, due) = (SELECT p.card, p.due FROM progress p
       WHERE p.from_epd = mastery.from_epd AND p.uci = mastery.uci AND p.card IS NOT NULL ORDER BY p.due DESC LIMIT 1);
   `);
+}
+
+/** Keeps each card that its logged reviews don't account for, such as one copied from the old progress table, to replay from. */
+function startMastery(db: DatabaseSync) {
+  db.exec('CREATE TABLE mastery_start (from_epd TEXT NOT NULL, uci TEXT NOT NULL, card TEXT, due TEXT, PRIMARY KEY (from_epd, uci))');
+  const keep = db.prepare('INSERT INTO mastery_start (from_epd, uci, card, due) VALUES (?, ?, ?, ?)');
+  for (const m of db.prepare('SELECT from_epd, uci, card, due FROM mastery WHERE card IS NOT NULL').all() as { from_epd: string; uci: string; card: string; due: string }[]) {
+    if (masterySchedule(db, m.from_epd, m.uci).card !== m.card) keep.run(m.from_epd, m.uci, m.card, m.due);
+  }
 }
 
 export interface MoveKey {
@@ -87,20 +101,35 @@ export function reschedule(card: string | null, rating: 1 | 2 | 3 | 4, now = new
   return { card: JSON.stringify(next), due: next.due.toISOString() };
 }
 
-/** Records one recall attempt and reschedules the card. `rating`: 1 again, 2 hard, 3 good, 4 easy. */
-export function recordReview(db: DatabaseSync, k: MoveKey, rating: 1 | 2 | 3 | 4, mode: string) {
-  const now = new Date();
+export interface Schedule {
+  card: string | null;
+  due: string | null;
+}
+
+/** A move's card: where it stood in mastery_start, then every review logged after that, oldest first. */
+export function masterySchedule(db: DatabaseSync, from: string, uci: string): Schedule {
+  const start = db.prepare('SELECT card, due FROM mastery_start WHERE from_epd = ? AND uci = ?').get(from, uci) as Schedule | undefined;
+  const schedule: Schedule = { card: null, due: null, ...start };
+  const after = schedule.card ? (JSON.parse(schedule.card).last_review ?? '') : '';
+  const log = db.prepare('SELECT at, rating FROM review_log WHERE from_epd = ? AND uci = ? AND at > ? ORDER BY at, id').all(from, uci, after) as { at: string; rating: 1 | 2 | 3 | 4 }[];
+  for (const { at, rating } of log) Object.assign(schedule, reschedule(schedule.card, rating, new Date(at)));
+  return schedule;
+}
+
+export function storeMastery(db: DatabaseSync, from: string, uci: string): Schedule {
+  const s = masterySchedule(db, from, uci);
+  db.prepare('UPDATE mastery SET card = ?, due = ? WHERE from_epd = ? AND uci = ?').run(s.card, s.due, from, uci);
+  return s;
+}
+
+/** Records one recall attempt and reschedules the card. `rating`: 1 again, 2 hard, 3 good, 4 easy. An `id` already logged is not counted again. */
+export function recordReview(db: DatabaseSync, k: MoveKey, rating: 1 | 2 | 3 | 4, mode: string, id: string = randomUUID()) {
+  const now = new Date().toISOString();
   touch(db, k);
-  const row = db.prepare('SELECT card FROM mastery WHERE from_epd = ? AND uci = ?')
-    .get(k.from, k.uci) as { card: string | null };
-  const card = row.card ? revive(row.card) : createEmptyCard(now);
-  const grade = [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy][rating - 1] as Grade;
-  const next = scheduler.next(card, now, grade).card;
-  db.prepare('UPDATE mastery SET seen_at = COALESCE(seen_at, ?), card = ?, due = ? WHERE from_epd = ? AND uci = ?')
-    .run(now.toISOString(), JSON.stringify(next), next.due.toISOString(), k.from, k.uci);
-  db.prepare('INSERT INTO review_log (id, opening, from_epd, uci, at, mode, rating) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(randomUUID(), k.opening ?? '', k.from, k.uci, now.toISOString(), mode, rating);
-  return next.due;
+  db.prepare('INSERT OR IGNORE INTO review_log (id, opening, from_epd, uci, at, mode, rating) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, k.opening ?? '', k.from, k.uci, now, mode, rating);
+  db.prepare('UPDATE mastery SET seen_at = COALESCE(seen_at, ?) WHERE from_epd = ? AND uci = ?').run(now, k.from, k.uci);
+  return new Date(storeMastery(db, k.from, k.uci).due!);
 }
 
 export function dueCards(db: DatabaseSync, now = new Date()): Due {

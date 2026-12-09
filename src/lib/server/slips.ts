@@ -97,7 +97,7 @@ export function slipSchedule(db: DatabaseSync, id: string, ply: number): Schedul
   return schedule;
 }
 
-function storeSchedule(db: DatabaseSync, id: string, ply: number) {
+export function storeSchedule(db: DatabaseSync, id: string, ply: number) {
   const s = slipSchedule(db, id, ply);
   db.prepare('UPDATE game_slips SET card = ?, due = ?, attempts = ?, missed = ?, solved_at = ? WHERE game_id = ? AND ply = ?')
     .run(s.card, s.due, s.attempts, s.missed, s.solved_at, id, ply);
@@ -125,20 +125,23 @@ function ensureSlips(db: DatabaseSync, id: string): Promise<void> {
   return ensuring.get(id)!;
 }
 
+/** Rows for moves no longer marked go, and the rest are kept with what was written about them, wherever they were worked out. */
 async function storeSlips(db: DatabaseSync, id: string) {
   ensureSlipSchema(db);
   const marked = (await reviewGame(db, id)).filter((m) => m.mark);
-  const stored = db.prepare('SELECT COUNT(*) AS n, MIN(verdict_version) AS version FROM game_slips WHERE game_id = ?').get(id) as { n: number; version: number | null };
-  const kept = stored.n === marked.length;
-  if (kept && stored.version === VERDICT_VERSION) return;
+  const stored = new Map((db.prepare('SELECT ply, verdict_version FROM game_slips WHERE game_id = ?').all(id) as { ply: number; verdict_version: number }[])
+    .map((r) => [r.ply, r.verdict_version]));
+  const plies = new Set(marked.map((m) => m.ply));
+  for (const ply of stored.keys()) if (!plies.has(ply)) db.prepare('DELETE FROM game_slips WHERE game_id = ? AND ply = ?').run(id, ply);
+  const todo = marked.filter((m) => stored.get(m.ply) !== VERDICT_VERSION);
+  if (!todo.length) return;
   const { positions, ucis } = replay(gameInfo(db, id).sans);
-  if (!kept) db.prepare('DELETE FROM game_slips WHERE game_id = ?').run(id);
   const insert = db.prepare('INSERT INTO game_slips (game_id, ply, kind, summary, punish, better) VALUES (?, ?, ?, ?, ?, ?)');
   const rewrite = db.prepare('UPDATE game_slips SET kind = ?, summary = ?, punish = ?, better = ?, explanation = NULL, theme = NULL WHERE game_id = ? AND ply = ? AND summary <> ?');
-  for (const m of marked) {
+  for (const m of todo) {
     const v = verdict(positions[m.ply - 1], ucis[m.ply - 1], await lineAt(db, positions[m.ply]), await lineAt(db, positions[m.ply - 1]));
     const slip = [v.kind, v.summary, v.punish.join(' '), v.better.join(' ')] as const;
-    if (kept) rewrite.run(...slip, id, m.ply, v.summary);
+    if (stored.has(m.ply)) rewrite.run(...slip, id, m.ply, v.summary);
     else {
       insert.run(id, m.ply, ...slip);
       storeSchedule(db, id, m.ply);

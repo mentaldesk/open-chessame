@@ -73,3 +73,16 @@ test('practising a slip logs each try, and the stored schedule is the replay of 
   await gameSlips(db, 'g');
   assert.deepEqual(stored(db, 6), schedule, 'slips worked out from scratch take their schedule back from the log');
 });
+
+test('a slip for a move no longer marked goes, and slips still marked keep what was written about them', async () => {
+  const db = openDb(':memory:');
+  ensureGamesSchema(db);
+  db.prepare("INSERT INTO games (id, played_at, color, opp_name, result, moves) VALUES ('g', '2026-11-24', 'black', 'Maia', 'loss', 'e4 e5 Bc4 Nc6 Qh5 Nf6 Qxf7#')").run();
+  const plies = (await gameSlips(db, 'g')).map((s) => s.ply);
+  assert.ok(plies.includes(6) && !plies.includes(2));
+  const explanation = JSON.stringify({ beats: [], problems: [] });
+  db.prepare("UPDATE game_slips SET explanation = ? WHERE game_id = 'g' AND ply = 6").run(explanation);
+  db.prepare("INSERT INTO game_slips (game_id, ply, kind, summary, punish, better, verdict_version) VALUES ('g', 2, 'material', '', '', '', 2)").run();
+  assert.deepEqual((await gameSlips(db, 'g')).map((s) => s.ply), plies);
+  assert.equal((db.prepare("SELECT explanation FROM game_slips WHERE game_id = 'g' AND ply = 6").get() as { explanation: string }).explanation, explanation);
+});
