@@ -39,10 +39,15 @@ test('where you leave the course lists the most common positions first, with the
   ]);
 });
 
-test('the recent window covers only the latest games, once there are more than that', () => {
+test('the recent window covers only the latest games, once there are more than that', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
   const db = new DatabaseSync(':memory:');
-  for (let i = 0; i < RECENT; i++) logSpar(db, game({ result: 'off', end: 'p1', played: 'h2h3' }));
+  const spar = (g: Partial<SparGame>) => {
+    logSpar(db, game(g));
+    t.mock.timers.tick(60_000);
+  };
+  for (let i = 0; i < RECENT; i++) spar({ result: 'off', end: 'p1', played: 'h2h3' });
   assert.equal(sparStats(db, 'italian', 'white').recent, undefined);
-  for (let i = 0; i < RECENT; i++) logSpar(db, game({}));
+  for (let i = 0; i < RECENT; i++) spar({});
   assert.deepEqual(sparStats(db, 'italian', 'white').recent, { games: RECENT, completed: RECENT });
 });

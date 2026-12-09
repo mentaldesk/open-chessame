@@ -1,15 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Side } from '../campaign.ts';
+import { ensureLog } from './logs.ts';
 
 export function ensureGuardianSchema(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS guardian_wins (
-    id INTEGER PRIMARY KEY, opening TEXT NOT NULL, side TEXT NOT NULL, guardian TEXT NOT NULL, at TEXT NOT NULL
-  )`);
+  ensureLog(db, 'guardian_wins', 'opening TEXT NOT NULL, side TEXT NOT NULL, guardian TEXT NOT NULL, at TEXT NOT NULL');
 }
 
 export function recordGuardianWin(db: DatabaseSync, opening: string, side: Side, guardian: string) {
   ensureGuardianSchema(db);
-  db.prepare('INSERT INTO guardian_wins (opening, side, guardian, at) VALUES (?, ?, ?, ?)').run(opening, side, guardian, new Date().toISOString());
+  db.prepare('INSERT INTO guardian_wins (id, opening, side, guardian, at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), opening, side, guardian, new Date().toISOString());
 }
 
 /** The guardians of an opening beaten as `side`. */

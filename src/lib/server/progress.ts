@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Card, type Grade, Rating, State, createEmptyCard, fsrs } from 'ts-fsrs';
 import { type Due, cardKey } from '../campaign.ts';
+import { ensureLog } from './logs.ts';
 
 const scheduler = fsrs();
 
@@ -17,11 +19,8 @@ export interface ProgressRow {
 
 /** Mastery belongs to a move, whichever openings contain it. */
 export function ensureProgressSchema(db: DatabaseSync) {
+  ensureLog(db, 'review_log', 'opening TEXT NOT NULL, from_epd TEXT NOT NULL, uci TEXT NOT NULL, at TEXT NOT NULL, mode TEXT NOT NULL, rating INTEGER NOT NULL');
   db.exec(`
-    CREATE TABLE IF NOT EXISTS review_log (
-      id INTEGER PRIMARY KEY, opening TEXT NOT NULL, from_epd TEXT NOT NULL, uci TEXT NOT NULL,
-      at TEXT NOT NULL, mode TEXT NOT NULL, rating INTEGER NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     DELETE FROM settings WHERE key = 'lichess_token';
   `);
@@ -82,8 +81,7 @@ function revive(json: string): Card {
 }
 
 /** The card after one more attempt, for anything scheduled outside the mastery table. */
-export function reschedule(card: string | null, rating: 1 | 2 | 3 | 4): { card: string; due: string } {
-  const now = new Date();
+export function reschedule(card: string | null, rating: 1 | 2 | 3 | 4, now = new Date()): { card: string; due: string } {
   const grade = [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy][rating - 1] as Grade;
   const next = scheduler.next(card ? revive(card) : createEmptyCard(now), now, grade).card;
   return { card: JSON.stringify(next), due: next.due.toISOString() };
@@ -100,8 +98,8 @@ export function recordReview(db: DatabaseSync, k: MoveKey, rating: 1 | 2 | 3 | 4
   const next = scheduler.next(card, now, grade).card;
   db.prepare('UPDATE mastery SET seen_at = COALESCE(seen_at, ?), card = ?, due = ? WHERE from_epd = ? AND uci = ?')
     .run(now.toISOString(), JSON.stringify(next), next.due.toISOString(), k.from, k.uci);
-  db.prepare('INSERT INTO review_log (opening, from_epd, uci, at, mode, rating) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(k.opening ?? '', k.from, k.uci, now.toISOString(), mode, rating);
+  db.prepare('INSERT INTO review_log (id, opening, from_epd, uci, at, mode, rating) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), k.opening ?? '', k.from, k.uci, now.toISOString(), mode, rating);
   return next.due;
 }
 

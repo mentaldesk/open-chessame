@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { ensureLog } from './logs.ts';
 
 type Side = 'white' | 'black';
 
@@ -29,16 +31,14 @@ export interface SparStats {
 export const RECENT = 20;
 
 export function ensureSparSchema(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS spar_log (
-    id INTEGER PRIMARY KEY, opening TEXT NOT NULL, side TEXT NOT NULL, at TEXT NOT NULL, start_epd TEXT NOT NULL,
-    result TEXT NOT NULL, end_epd TEXT NOT NULL, played_uci TEXT, variation TEXT NOT NULL
-  )`);
+  ensureLog(db, 'spar_log', `opening TEXT NOT NULL, side TEXT NOT NULL, at TEXT NOT NULL, start_epd TEXT NOT NULL,
+    result TEXT NOT NULL, end_epd TEXT NOT NULL, played_uci TEXT, variation TEXT NOT NULL`);
 }
 
 export function logSpar(db: DatabaseSync, g: SparGame) {
   ensureSparSchema(db);
-  db.prepare('INSERT INTO spar_log (opening, side, at, start_epd, result, end_epd, played_uci, variation) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(g.opening, g.side, new Date().toISOString(), g.start, g.result, g.end, g.played ?? null, g.variation);
+  db.prepare('INSERT INTO spar_log (id, opening, side, at, start_epd, result, end_epd, played_uci, variation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), g.opening, g.side, new Date().toISOString(), g.start, g.result, g.end, g.played ?? null, g.variation);
 }
 
 export function sparTallies(db: DatabaseSync): Record<string, Partial<Record<Side, SparTally>>> {
@@ -57,7 +57,7 @@ export function sparStats(db: DatabaseSync, opening: string, side: Side): SparSt
     return { games: r.games, completed: r.completed };
   };
   const all = tally('SELECT result FROM spar_log WHERE opening = ? AND side = ?');
-  const recent = all.games > RECENT ? tally(`SELECT result FROM spar_log WHERE opening = ? AND side = ? ORDER BY id DESC LIMIT ${RECENT}`) : undefined;
+  const recent = all.games > RECENT ? tally(`SELECT result FROM spar_log WHERE opening = ? AND side = ? ORDER BY at DESC LIMIT ${RECENT}`) : undefined;
 
   const off = db.prepare(`SELECT end_epd AS epd, played_uci AS uci, COUNT(*) AS count FROM spar_log
     WHERE opening = ? AND side = ? AND result = 'off' GROUP BY end_epd, played_uci ORDER BY count DESC`)
