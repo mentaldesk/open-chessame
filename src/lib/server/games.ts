@@ -3,6 +3,7 @@ import { opposite } from '../squares.ts';
 import { canonUci, epd, fen, fromFen, moveFromSan, moveFromUci, play, startPosition } from './chess.ts';
 import { cached, type MoveRow } from './db.ts';
 import { Engine } from './engine.ts';
+import { uuidV5 } from './logs.ts';
 import { OPENINGS } from './openings.ts';
 import { SPARRING_HELP } from '../coaching.ts';
 import { british } from '../variation.ts';
@@ -26,6 +27,8 @@ export function ensureGamesSchema(db: DatabaseSync) {
       win_drop REAL NOT NULL, mark TEXT NOT NULL, PRIMARY KEY (game_id, ply)
     );
     CREATE TABLE IF NOT EXISTS game_help (game_id TEXT NOT NULL, ply INTEGER NOT NULL, help TEXT NOT NULL, PRIMARY KEY (game_id, ply));
+    CREATE TABLE IF NOT EXISTS coached_log (game_id TEXT NOT NULL, ply INTEGER NOT NULL, PRIMARY KEY (game_id, ply));
+    CREATE TABLE IF NOT EXISTS leak_log (game_id TEXT NOT NULL, ply INTEGER NOT NULL, opening TEXT NOT NULL, from_epd TEXT NOT NULL, uci TEXT NOT NULL, PRIMARY KEY (game_id, ply));
   `);
   const columns = db.prepare("SELECT name FROM pragma_table_info('games')").all().map((c) => c.name);
   if (!columns.includes('source')) db.exec("ALTER TABLE games ADD COLUMN source TEXT NOT NULL DEFAULT 'lichess'; ALTER TABLE games ADD COLUMN level INTEGER;");
@@ -124,7 +127,6 @@ const COURSE = "('trunk', 'main', 'variant', 'punish')";
 
 /** A course move played after a hint, a danger warning or a take-back counts as Sparred instead of Proven, once per game. */
 function sparCoachedMoves(db: DatabaseSync) {
-  db.exec('CREATE TABLE IF NOT EXISTS coached_log (game_id TEXT NOT NULL, ply INTEGER NOT NULL, PRIMARY KEY (game_id, ply))');
   const moves = db.prepare(`SELECT e.game_id, e.ply, e.from_epd, e.uci FROM game_events e JOIN game_help h ON h.game_id = e.game_id AND h.ply = e.ply
     WHERE e.by_me = 1 AND e.kind IN ${COURSE} AND h.help IN (${SPARRING_HELP.map((h) => `'${h}'`).join(', ')})
       AND NOT EXISTS (SELECT 1 FROM coached_log l WHERE l.game_id = e.game_id AND l.ply = e.ply)
@@ -138,10 +140,9 @@ function sparCoachedMoves(db: DatabaseSync) {
 
 /**
  * Where a real game shows you did not know the course move, that move becomes due for
- * review now. Each slip is queued once.
+ * review now. Each slip is queued once, under an id two machines that both see it agree on.
  */
 function queueLeaks(db: DatabaseSync) {
-  db.exec('CREATE TABLE IF NOT EXISTS leak_log (game_id TEXT NOT NULL, ply INTEGER NOT NULL, opening TEXT NOT NULL, from_epd TEXT NOT NULL, uci TEXT NOT NULL, PRIMARY KEY (game_id, ply))');
   const slips = db.prepare(`SELECT e.game_id, e.ply, e.opening, e.from_epd FROM game_events e
     WHERE e.by_me = 1 AND NOT EXISTS (SELECT 1 FROM leak_log l WHERE l.game_id = e.game_id AND l.ply = e.ply)
       AND (e.kind IN ('blunder', 'mistake') OR (e.kind = 'offbook' AND e.loss_cp >= 30)
@@ -153,7 +154,7 @@ function queueLeaks(db: DatabaseSync) {
   for (const slip of slips) {
     const target = courseMove.get(slip.opening, slip.from_epd) as { uci: string } | undefined;
     if (!target) continue;
-    recordReview(db, { opening: slip.opening, from: slip.from_epd, uci: target.uci }, 1, 'game');
+    recordReview(db, { opening: slip.opening, from: slip.from_epd, uci: target.uci }, 1, 'game', uuidV5(`leak ${slip.game_id} ${slip.ply}`));
     log.run(slip.game_id, slip.ply, slip.opening, slip.from_epd, target.uci);
   }
 }
