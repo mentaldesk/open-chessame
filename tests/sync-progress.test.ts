@@ -16,7 +16,7 @@ import { uuidV5 } from '../src/lib/server/logs.ts';
 import { NOT_SYNCED, RULE, RULES, syncedSetting } from '../src/lib/server/merge.ts';
 import { newGame } from '../src/lib/server/play.ts';
 import { type MoveKey, bump, deleteSetting, getSetting, markSeen, markUnderstood, recordReview, setSetting } from '../src/lib/server/progress.ts';
-import { logAttempt } from '../src/lib/server/slips.ts';
+import { logAttempt, storeSchedule } from '../src/lib/server/slips.ts';
 import { logSpar } from '../src/lib/server/spar.ts';
 import { ensureSyncSchema, syncProgress } from '../src/lib/server/sync-progress.ts';
 import { MemoryServer } from '../src/lib/server/sync-server.ts';
@@ -171,14 +171,29 @@ test('two machines that change different things while apart end with the same pr
     assert.equal(mastery(bc4).proven, 2);
     assert.equal(getSetting(db, 'pieces'), 'marble');
     assert.equal(getSetting(db, 'lichess_user'), undefined);
-    const slip = db.prepare('SELECT explanation, attempts, missed, solved_at FROM game_slips WHERE game_id = ?').get(IMPORTED.id) as Record<string, unknown>;
-    assert.deepEqual({ ...slip }, { explanation: '{"beats":[],"problems":[]}', attempts: 2, missed: 0, solved_at: '2026-12-05T10:00:00.000Z' });
+    const slip = db.prepare('SELECT attempts, missed, solved_at FROM game_slips WHERE game_id = ?').get(IMPORTED.id) as Record<string, unknown>;
+    assert.deepEqual({ ...slip }, { attempts: 2, missed: 0, solved_at: '2026-12-05T10:00:00.000Z' });
     for (const table of ['drill_passes', 'spar_log', 'guardian_wins', 'reach_log', 'coached_log', 'leak_log', 'game_help']) assert.equal(count(db, table), 1, table);
   }
   assert.equal(getSetting(a.db, 'ai'), '{"kind":"claude-cli"}');
   assert.equal(getSetting(b.db, 'ai'), undefined);
+  const explanation = (db: DatabaseSync) => (db.prepare('SELECT explanation FROM game_slips WHERE game_id = ?').get(IMPORTED.id) as { explanation: string | null }).explanation;
+  assert.ok(explanation(a.db));
+  assert.equal(explanation(b.db), null, 'an explanation stays on the machine that wrote it');
+  const sent = (await server.pull(0)).rows;
+  assert.deepEqual(sent.filter((r) => NOT_SYNCED.includes(r.table) || (r.table === 'games' && r.data.source !== 'app')), [], 'analysis and imported games stay on each machine');
 
   for (const { db } of [a, b]) assert.deepEqual(await syncProgress(db, server), { pulled: 0, pushed: 0 });
+
+  const c = machine();
+  await syncProgress(c.db, server);
+  importGame(c.db);
+  await analyseGames(c.db);
+  c.db.prepare(`INSERT INTO game_slips (game_id, ply, kind, summary, punish, better, verdict_version) VALUES (?, 7, 'material', 'Loses a pawn.', '', '', 2)`).run(IMPORTED.id);
+  storeSchedule(c.db, IMPORTED.id, 7);
+  assert.equal(count(c.db, 'review_log WHERE id = ?', uuidV5(`leak ${IMPORTED.id} 7`)), 1, 'a game imported after syncing has its slip reviewed once');
+  const practised = c.db.prepare('SELECT attempts, solved_at FROM game_slips WHERE game_id = ?').get(IMPORTED.id) as Record<string, unknown>;
+  assert.deepEqual({ ...practised }, { attempts: 2, solved_at: '2026-12-05T10:00:00.000Z' }, 'practice on a slip reaches a machine that finds it later');
 });
 
 test('pulling everything again changes nothing and sends nothing back', async () => {

@@ -39,7 +39,7 @@ export const same = (a: Data, b: Data) => canonical(a) === canonical(b);
 const higher = (rank: (d: Data) => Ranked) => (a: Data, b: Data): Data =>
   compare([...rank(a), canonical(a)], [...rank(b), canonical(b)]) >= 0 ? a : b;
 
-/** Rows only ever added, and work a model or the engine paid for: two machines rarely differ, and then either will do. */
+/** Rows only ever added: two machines rarely differ, and then either will do. */
 export const either = higher(() => []);
 
 const plies = (moves: unknown) => (typeof moves === 'string' && moves ? moves.split(' ').length : 0);
@@ -63,9 +63,6 @@ export const progressDates = (a: Data, b: Data): Data => ({
   sparred: Math.max(Number(a.sparred ?? 0), Number(b.sparred ?? 0)),
 });
 
-/** A newer verdict wins; of two the same age, the one with more written about it. */
-export const slip = higher((s) => [Number(s.verdict_version ?? 0), s.explanation == null ? 0 : 1, s.theme == null ? 0 : 1]);
-
 /** Of two copies of where practice stood before its log began, the one with more attempts. */
 export const slipStart = higher((s) => [Number(s.attempts ?? 0)]);
 
@@ -81,18 +78,23 @@ export const syncedSetting = (key: string) => !LOCAL_SETTINGS.includes(key) && !
 
 const log = (table: string, columns: string[]): Rule => ({ table, key: ['id'], columns, merge: either, where: (r) => `${r}.id IS NOT NULL` });
 
-export const RULES: Rule[] = [
+/** Logs whose rows each get a random id. */
+export const LOGS: Rule[] = [
   log('review_log', ['opening', 'from_epd', 'uci', 'at', 'mode', 'rating']),
   log('drill_answers', ['session', 'opening', 'line', 'from_epd', 'uci', 'kind', 'correct', 'at']),
   log('reach_log', ['opening', 'line', 'at', 'ms', 'takebacks', 'flags']),
   log('spar_log', ['opening', 'side', 'at', 'start_epd', 'result', 'end_epd', 'played_uci', 'variation']),
   log('guardian_wins', ['opening', 'side', 'guardian', 'at']),
   log('slip_log', ['game_id', 'ply', 'at', 'rating']),
+];
+
+export const RULES: Rule[] = [
+  ...LOGS,
   { table: 'drill_passes', key: ['session'], columns: ['opening', 'line', 'side', 'at'], merge: either },
   { table: 'leak_log', key: ['game_id', 'ply'], columns: ['opening', 'from_epd', 'uci'], merge: either },
   { table: 'coached_log', key: ['game_id', 'ply'], columns: [], merge: either },
   {
-    table: 'games', key: ['id'], merge: game, clock: true,
+    table: 'games', key: ['id'], merge: game, clock: true, where: (r) => `${r}.source = 'app'`,
     columns: ['played_at', 'speed', 'color', 'my_rating', 'opp_rating', 'opp_name', 'result', 'moves', 'opening_name', 'source', 'level', 'coaching'],
   },
   { table: 'game_help', key: ['game_id', 'ply'], columns: ['help'], merge: help },
@@ -100,23 +102,16 @@ export const RULES: Rule[] = [
     table: 'settings', key: ['key'], columns: ['value'], merge: latest, clock: true, deletes: true,
     where: (r) => `${r}.key NOT IN (${LOCAL_SETTINGS.map((k) => `'${k}'`).join(', ')}) AND substr(${r}.key, -5) <> '_sync'`,
   },
-  {
-    table: 'game_slips', key: ['game_id', 'ply'], merge: slip,
-    columns: ['kind', 'summary', 'punish', 'better', 'explanation', 'theme', 'verdict_version'],
-    rebuilt: ['card', 'due', 'attempts', 'missed', 'solved_at'],
-  },
   { table: 'slip_start', key: ['game_id', 'ply'], columns: ['card', 'due', 'attempts', 'missed', 'solved_at'], merge: slipStart },
-  { table: 'coach_notes', key: ['epd', 'uci'], columns: ['body'], merge: either },
-  { table: 'game_moves', key: ['game_id', 'ply'], columns: ['san', 'cp', 'best_san', 'win_drop', 'mark'], merge: either },
   { table: 'mastery', key: ['from_epd', 'uci'], columns: ['seen_at', 'understood_at', 'sparred'], merge: progressDates, rebuilt: ['card', 'due', 'proven'] },
   { table: 'mastery_start', key: ['from_epd', 'uci'], columns: ['card', 'due'], merge: masteryStart },
 ];
 
 export const RULE = new Map(RULES.map((r) => [r.table, r]));
 
-/** Tables each machine keeps for itself: the course, caches, what is worked out from synced rows, and the sync's own state. */
+/** Tables each machine keeps for itself: the course, caches, what the engine and the model work out again, and the sync's own state. */
 export const NOT_SYNCED = [
-  'game_events',
+  'game_events', 'game_moves', 'game_slips', 'coach_notes',
   'positions', 'moves', 'explanations', 'lesson_beats', 'why_options', 'settled', 'best_lines', 'cache', 'course_files',
   'sync_outbox', 'sync_clock', 'sync_state',
 ];
