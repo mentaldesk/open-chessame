@@ -190,6 +190,12 @@ interface State {
 
 const state = (db: DatabaseSync) => db.prepare('SELECT epoch, after, rules, analyse FROM sync_state').get() as unknown as State;
 
+/** For a new sign-in, which may be another player's: the next sync pulls everything and sends everything. */
+export function forgetServer(db: DatabaseSync) {
+  ensureSyncSchema(db);
+  db.exec('UPDATE sync_state SET epoch = NULL, after = 0');
+}
+
 /** Pulls and merges what changed on the player's other machines, then pushes what changed here. A server new to this machine, or restored from a backup, gets everything. */
 export async function syncProgress(db: DatabaseSync, server: SyncServer): Promise<{ pulled: number; pushed: number }> {
   ensureSyncSchema(db);

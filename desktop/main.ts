@@ -94,6 +94,12 @@ async function start() {
     output?.pipe(log);
     if (!app.isPackaged) output?.pipe(process.stdout);
   }
+  server.on('message', (message) => {
+    if (message !== 'signed-in' || !window) return;
+    if (window.isMinimized()) window.restore();
+    app.focus({ steal: true });
+    window.focus();
+  });
   server.on('exit', (code) => {
     if (!quitting) fail(new Error(`The server stopped with code ${code}. Its log is ${logFile}.`));
   });

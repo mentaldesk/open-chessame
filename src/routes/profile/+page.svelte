@@ -10,6 +10,79 @@
 
 	let { data } = $props();
 
+	let sync = $derived(data.sync);
+	let waiting = $state(false);
+	let confirming = $state(false);
+	let accountError = $state('');
+	let now = $state(Date.now());
+
+	$effect(() => {
+		const tick = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(tick);
+	});
+
+	const polling = $derived(waiting || sync.syncing);
+
+	$effect(() => {
+		if (!polling) return;
+		const poll = setInterval(async () => {
+			try {
+				sync = await (await fetch('/api/account')).json();
+			} catch {
+				return;
+			}
+			if (waiting && sync.lichess) {
+				waiting = false;
+				await invalidateAll();
+			}
+		}, 2000);
+		return () => clearInterval(poll);
+	});
+
+	$effect(() => {
+		if (!waiting) return;
+		const giveUp = setTimeout(() => (waiting = false), 10 * 60_000);
+		return () => clearTimeout(giveUp);
+	});
+
+	async function account(body: Record<string, unknown>) {
+		accountError = '';
+		try {
+			sync = await post<typeof sync>('/api/account', body);
+			if (body.action !== 'sync') await invalidateAll();
+		} catch (error) {
+			accountError = (error as Error).message;
+		}
+	}
+
+	async function signIn() {
+		accountError = '';
+		try {
+			const { url } = await post<{ url: string }>('/api/account', { action: 'sign-in', here: !window.desktop });
+			if (!window.desktop) return location.assign(url);
+			window.open(url);
+			waiting = true;
+		} catch (error) {
+			accountError = (error as Error).message;
+		}
+	}
+
+	function syncNow() {
+		sync = { ...sync, syncing: true };
+		account({ action: 'sync' });
+	}
+
+	const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+
+	function ago(at: string) {
+		const minutes = Math.round((Date.parse(at) - now) / 60_000);
+		if (minutes > -60) return relative.format(minutes, 'minute');
+		if (minutes > -24 * 60) return relative.format(Math.round(minutes / 60), 'hour');
+		return relative.format(Math.round(minutes / (24 * 60)), 'day');
+	}
+
+	const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 	let editing = $state<string>();
 	let saving = $state<string>();
 	let drafts = $state<Record<string, string>>({});
@@ -106,6 +179,67 @@
 </script>
 
 <h1>Profile</h1>
+
+<section class="card" id="sync">
+	<h2>Sync</h2>
+	{#if sync.lichess}
+		<div class="bar">
+			<span>Signed in with Lichess as <a href="https://lichess.org/@/{sync.lichess.username}" target="_blank" rel="noreferrer"><b>{sync.lichess.username}</b></a></span>
+			<button onclick={() => account({ action: 'sign-out' })}>Sign out</button>
+		</div>
+		<div class="bar">
+			{#if sync.update}<span class="bad">This version of Open Chessame can no longer sync. Update it to sync again.</span>
+			{:else if sync.syncing}<span class="muted">Syncing…</span>
+			{:else if sync.error}<span class="bad">Couldn't sync.</span><span class="muted small">{sync.error}{#if sync.retryAt} Trying again at {time(sync.retryAt)}.{/if}</span>
+			{:else if sync.syncedAt}<span>Last synced {ago(sync.syncedAt)}.</span>
+			{:else}<span class="muted">Not synced yet.</span>{/if}
+			{#if !sync.update}<button onclick={syncNow} disabled={sync.syncing}>Sync now</button>{/if}
+		</div>
+		<h3>Machines</h3>
+		{#await data.devices}
+			<p class="muted small">Asking the server…</p>
+		{:then devices}
+			{#if typeof devices === 'string'}
+				<p class="bad">{devices}</p>
+			{:else if devices}
+				{#each devices as d (d.id)}
+					<div class="bar">
+						<b>{d.name}</b>
+						<span class="muted small">Signed in {new Date(d.createdAt).toLocaleDateString()}, last active {ago(d.lastSeenAt)}</span>
+						{#if d.current}<span class="muted small">(this machine)</span>
+						{:else}<button onclick={() => account({ action: 'sign-out-device', id: d.id })}>Sign out</button>{/if}
+					</div>
+				{/each}
+			{/if}
+		{/await}
+		<div class="bar">
+			<a href="/api/account/export" download>Download everything the server keeps</a>
+		</div>
+		{#if confirming}
+			<p class="bad">Delete your account and everything the server keeps for it? Every machine is signed out. What's on each machine stays on it.</p>
+			<div class="bar">
+				<button onclick={() => ((confirming = false), account({ action: 'delete-account' }))}>Delete my account</button>
+				<button onclick={() => (confirming = false)}>Cancel</button>
+			</div>
+		{:else}
+			<div class="bar"><button onclick={() => (confirming = true)}>Delete account…</button></div>
+		{/if}
+	{:else}
+		{#if sync.signedOut}<p class="bad">{sync.signedOut}</p>{/if}
+		<div class="bar">
+			<button onclick={signIn} disabled={waiting}>{waiting ? 'Waiting for Lichess…' : 'Sign in with Lichess'}</button>
+			{#if waiting}
+				<span class="muted small">Approve it in your browser.</span>
+				<button onclick={() => (waiting = false)}>Cancel</button>
+			{/if}
+		</div>
+		<p class="muted small">
+			Sign in to keep your progress the same on every computer you use Open Chessame on.
+			You sign in with your Lichess account, so there's no password to make and Open Chessame never sees yours.
+		</p>
+	{/if}
+	{#if accountError}<p class="bad">{accountError}</p>{/if}
+</section>
 
 <section class="card">
 	<h2>Your games</h2>
@@ -284,6 +418,10 @@
 	}
 	h1 {
 		margin-bottom: 14px;
+	}
+	h3 {
+		margin: 14px 0 6px;
+		font-size: 15px;
 	}
 	.card .bar {
 		margin: 0 0 9px;
