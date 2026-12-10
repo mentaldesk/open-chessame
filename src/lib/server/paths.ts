@@ -11,6 +11,7 @@ export const resourcesReadOnly = env.CHESSAME_RESOURCES !== undefined;
 
 export const dbFile = env.CHESSAME_DB ?? join(data, 'chessame.db');
 export const speechDir = join(data, 'speech');
+export const accountFile = join(data, 'account.json');
 
 export const courseDir = env.CHESSAME_COURSE ?? join(resources, 'course');
 export const openingNamesDir = join(resources, 'data', 'chess-openings');

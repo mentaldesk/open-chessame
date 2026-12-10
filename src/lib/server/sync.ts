@@ -20,7 +20,7 @@ export interface ImportedGame {
 const FIRST_SYNC = 500;
 const DAY = 24 * 60 * 60 * 1000;
 const SYNCED_AT = 'games_synced_at';
-const USER_AGENT = 'open-chessame (https://github.com/mentaldesk/open-chessame)';
+export const USER_AGENT = 'open-chessame (https://github.com/mentaldesk/open-chessame)';
 const userKey = (site: SiteId) => `${site}_user`;
 const stateKey = (site: SiteId) => `${site}_sync`;
 
@@ -43,6 +43,14 @@ export async function setUsername(db: DatabaseSync, site: SiteId, name: string):
   if (player !== getSetting(db, userKey(site))) deleteSetting(db, SYNCED_AT);
   setSetting(db, userKey(site), player);
   return player;
+}
+
+/** The Lichess account signed in with becomes the Lichess username, unless the player set one. */
+export function adoptLichessUser(db: DatabaseSync, name: string): boolean {
+  if (getSetting(db, userKey('lichess'))) return false;
+  deleteSetting(db, SYNCED_AT);
+  setSetting(db, userKey('lichess'), name);
+  return true;
 }
 
 export function syncDue(db: DatabaseSync, now = Date.now()): boolean {

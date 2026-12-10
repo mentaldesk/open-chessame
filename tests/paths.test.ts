@@ -30,6 +30,7 @@ test('a checkout keeps the player data in data/ and everything else in the folde
       resourcesReadOnly: false,
       dbFile: join(repo, 'data/chessame.db'),
       speechDir: join(repo, 'data/speech'),
+      accountFile: join(repo, 'data/account.json'),
       courseDir: join(repo, 'course'),
       openingNamesDir: join(repo, 'data/chess-openings'),
       maiaDir: join(repo, 'data/maia'),
@@ -49,6 +50,7 @@ test('CHESSAME_DATA and CHESSAME_RESOURCES take the paths away from the working 
     assert.equal(found.resourcesReadOnly, true);
     assert.equal(found.dbFile, join(data, 'chessame.db'));
     assert.equal(found.speechDir, join(data, 'speech'));
+    assert.equal(found.accountFile, join(data, 'account.json'));
     for (const name of ['courseDir', 'openingNamesDir', 'maiaDir', 'maiaModel', 'narrationDir']) {
       assert.ok(found[name].startsWith(resources + '/'), `${name}: ${found[name]}`);
     }

@@ -264,6 +264,16 @@ Decisions about how the app behaves, and why. Those still to review may change.
     doesn't pass offers Drill again. Opened from Openings, they're as before.
 78. **A drill says as soon as a miss means it can't pass the line**, and offers to start it again. Before, it carried on
     to the end and only then said so.
+79. **A signed-in machine syncs when the app starts, after each game, drill, Spar game and Reach this position, and every 10 minutes.**
+    A sync that fails tries again after 30 seconds, then waits twice as long each time, up to the usual 10 minutes. It
+    never interrupts play. A sync asked for while one is running runs once more after it.
+80. **Signing in sends everything on the machine and pulls everything on the account**, even when it's the same account
+    as before. The account may be another player's, and the server's epoch is the same for every player, so nothing the
+    machine knew of the server can be trusted.
+81. **My games takes the Lichess account signed in with, after the first sync, unless a Lichess username is set by then.**
+    Waiting for the sync means a username set on another machine wins over the account.
+82. **Signing out when the server can't be reached signs the machine out anyway.** Its device token stays valid on the
+    server until it's signed out from another machine's Profile page.
 
 ## Settled
 
