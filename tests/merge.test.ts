@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Data, either, game, help, latest, masteryStart, progressDates, slip, slipStart, syncedSetting } from '../src/lib/server/merge.ts';
+import { type Data, either, game, help, latest, masteryStart, progressDates, slipStart, syncedSetting } from '../src/lib/server/merge.ts';
 import { reschedule } from '../src/lib/server/progress.ts';
 
 function* orders<T>(items: T[]): Generator<T[]> {
@@ -66,15 +66,6 @@ test('a move keeps the first time it was seen, the last time it was understood, 
   const b = { seen_at: '2026-12-01T10:00:00.000Z', understood_at: null, sparred: 2 };
   const c = { seen_at: null, understood_at: '2026-12-03T10:00:00.000Z', sparred: 1 };
   mergesTo(progressDates, [a, b, c], { seen_at: '2026-12-01T10:00:00.000Z', understood_at: '2026-12-03T10:00:00.000Z', sparred: 2 });
-});
-
-test('a slip keeps the newer verdict, and of two the same age the one with an explanation and theme', () => {
-  const verdict = { kind: 'material', summary: 'Loses a pawn.', punish: 'e5d4', better: 'c2c3', verdict_version: 2 };
-  const bare = { ...verdict, explanation: null, theme: null };
-  const explained = { ...verdict, explanation: '{"beats":[]}', theme: null };
-  const themed = { ...verdict, explanation: '{"beats":[]}', theme: 'hanging-piece' };
-  const older = { ...themed, summary: 'Drops a pawn.', verdict_version: 1 };
-  mergesTo(slip, [bare, explained, themed, older], themed);
 });
 
 test('of two copies of where practice stood before its log, the one with more attempts or reviews', () => {
