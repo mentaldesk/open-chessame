@@ -5,7 +5,7 @@ import { ensureDrillSchema } from './drills.ts';
 import { analyseGames } from './games.ts';
 import { ensureGuardianSchema } from './guardians.ts';
 import { upgrade } from './logs.ts';
-import { type Data, RULE, RULES, RULES_VERSION, type Rule, keySql, keyValues, known, same, syncedSetting } from './merge.ts';
+import { type Data, LOGS, RULE, RULES, RULES_VERSION, type Rule, keySql, keyValues, known, same, syncedSetting } from './merge.ts';
 import { ensureProgressSchema, storeMastery } from './progress.ts';
 import { ensureSlipSchema, storeSchedule } from './slips.ts';
 import { ensureSparSchema } from './spar.ts';
@@ -107,7 +107,7 @@ function queueEverything(db: DatabaseSync) {
 
 /** An older version of the app logs rows without an id; they get one before they leave this machine. */
 function giveIds(db: DatabaseSync) {
-  for (const rule of RULES.filter((r) => r.key[0] === 'id' && r.where)) {
+  for (const rule of LOGS) {
     for (const { rowid } of db.prepare(`SELECT rowid FROM ${rule.table} WHERE id IS NULL`).all()) {
       db.prepare(`UPDATE ${rule.table} SET id = ? WHERE rowid = ?`).run(randomUUID(), rowid as number);
     }
@@ -125,7 +125,7 @@ class Changed {
     if (rule.table === 'review_log') this.moves.set(JSON.stringify([data.from_epd, data.uci]), [data.from_epd as string, data.uci as string]);
     if (rule.table === 'mastery_start') this.moves.set(key, k as [string, string]);
     if (rule.table === 'slip_log') this.slips.set(JSON.stringify([data.game_id, data.ply]), [data.game_id as string, data.ply as number]);
-    if (rule.table === 'slip_start' || rule.table === 'game_slips') this.slips.set(key, k as [string, number]);
+    if (rule.table === 'slip_start') this.slips.set(key, k as [string, number]);
     if (['games', 'game_help', 'leak_log', 'coached_log'].includes(rule.table)) this.games = true;
   }
 
