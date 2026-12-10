@@ -21,17 +21,28 @@
 		return () => clearInterval(tick);
 	});
 
+	const polling = $derived(waiting || sync.syncing);
+
 	$effect(() => {
-		if (!waiting && !sync.syncing) return;
+		if (!polling) return;
 		const poll = setInterval(async () => {
-			sync = await (await fetch('/api/account')).json();
+			try {
+				sync = await (await fetch('/api/account')).json();
+			} catch {
+				return;
+			}
 			if (waiting && sync.lichess) {
 				waiting = false;
 				await invalidateAll();
 			}
 		}, 2000);
+		return () => clearInterval(poll);
+	});
+
+	$effect(() => {
+		if (!waiting) return;
 		const giveUp = setTimeout(() => (waiting = false), 10 * 60_000);
-		return () => (clearInterval(poll), clearTimeout(giveUp));
+		return () => clearTimeout(giveUp);
 	});
 
 	async function account(body: Record<string, unknown>) {
@@ -223,7 +234,7 @@
 			{/if}
 		</div>
 		<p class="muted small">
-			Sign in to keep your progress and games the same on every computer you use Open Chessame on.
+			Sign in to keep your progress the same on every computer you use Open Chessame on.
 			You sign in with your Lichess account, so there's no password to make and Open Chessame never sees yours.
 		</p>
 	{/if}
