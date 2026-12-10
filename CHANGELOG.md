@@ -4,7 +4,7 @@
 
 ### Features
 
-- Sign in with Lichess on the Profile page to keep your progress the same on every computer you use Open Chessame on
+- Sign in with Lichess on the Profile page to keep your progress the same on every computer you use Open Chessame on ([#19](https://github.com/mentaldesk/open-chessame/pull/19))
 
 ## 0.10.0 (2026-12-08)
 

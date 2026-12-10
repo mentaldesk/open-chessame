@@ -270,8 +270,8 @@ Decisions about how the app behaves, and why. Those still to review may change.
 80. **Signing in sends everything on the machine and pulls everything on the account**, even when it's the same account
     as before. The account may be another player's, and the server's epoch is the same for every player, so nothing the
     machine knew of the server can be trusted.
-81. **My games takes the Lichess account signed in with, after the first sync, unless a Lichess username is set by then.**
-    Waiting for the sync means a username set on another machine wins over the account.
+81. **My games takes the Lichess account signed in with, after the first sync, unless a Lichess username is set by
+    then.** Waiting for the sync means a username set on another machine wins over the account.
 82. **Signing out when the server can't be reached signs the machine out anyway.** Its device token stays valid on the
     server until it's signed out from another machine's Profile page.
 
