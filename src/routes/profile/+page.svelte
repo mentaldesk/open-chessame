@@ -26,12 +26,13 @@
 	$effect(() => {
 		if (!polling) return;
 		const poll = setInterval(async () => {
+			const wasSyncing = sync.syncing;
 			try {
 				sync = await (await fetch('/api/account')).json();
 			} catch {
 				return;
 			}
-			if (waiting && sync.lichess) {
+			if ((waiting && sync.lichess) || (wasSyncing && !sync.syncing)) {
 				waiting = false;
 				await invalidateAll();
 			}
@@ -49,7 +50,7 @@
 		accountError = '';
 		try {
 			sync = await post<typeof sync>('/api/account', body);
-			if (body.action !== 'sync') await invalidateAll();
+			await invalidateAll();
 		} catch (error) {
 			accountError = (error as Error).message;
 		}
