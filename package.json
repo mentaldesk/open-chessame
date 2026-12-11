@@ -1,7 +1,7 @@
 {
 	"name": "open-chessame",
 	"productName": "Open Chessame",
-	"version": "0.10.0",
+	"version": "0.11.0",
 	"description": "A chess openings trainer",
 	"private": true,
 	"type": "module",
